@@ -21,7 +21,9 @@ trap cleanup EXIT
 sql() { docker exec -e PGPASSWORD="$PW" "$1" psql -U postgres -h 127.0.0.1 -qAtX -c "$2"; }
 wait_ready() {
   for _ in $(seq 1 90); do
-    docker exec "$1" pg_isready -q -h /var/run/postgresql -U postgres 2>/dev/null && return 0
+    # TCP, not the socket: on first boot the entrypoint's temporary init
+    # server answers on the socket only, then restarts.
+    docker exec "$1" pg_isready -q -h 127.0.0.1 -U postgres 2>/dev/null && return 0
     sleep 2
   done
   docker logs "$1" 2>&1 | tail -40; return 1
