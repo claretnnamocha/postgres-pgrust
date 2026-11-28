@@ -5,6 +5,8 @@
 [![Engine: pgrust](https://img.shields.io/badge/engine-pgrust-e0794a)](https://github.com/malisper/pgrust)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/y7OllX?referralCode=wHB6R1&utm_medium=integration&utm_source=template&utm_campaign=generic)
+
 PostgreSQL for [Railway](https://railway.com), powered by [pgrust](https://github.com/malisper/pgrust), the Rust rewrite of Postgres. It aims to give the same experience as Railway's built-in Postgres (Database tab, Stats, Config, Connect, Backups), with pgrust as the engine and SSL on out of the box.
 
 A community template, modeled on Railway's [postgres-ssl](https://github.com/railwayapp-templates/postgres-ssl). Not affiliated with the pgrust authors or Railway.
@@ -77,7 +79,9 @@ Images published before this scheme (`v0.3`, `v0.4-beta`) stay available but are
 
 ## Deploying on Railway
 
-**One click:** the "Deploy on Railway" button (coming with the published template) creates a service named **pgrust** with pgrust's icon, a volume, all variables and SSL, ready to use.
+**One click:** [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/y7OllX?referralCode=wHB6R1&utm_medium=integration&utm_source=template&utm_campaign=generic)
+
+The template creates a service named **pgrust** with pgrust's icon, a volume at `/var/lib/postgresql/data`, all variables and SSL, private by default like Railway's Postgres. Connect other services with `${{pgrust.DATABASE_URL}}`; use **Connect > Public Network > Add Public Access** to expose it.
 
 Railway turns on its database dashboard by recognising the image (the image name contains `postgres`), so you get the same **Database** tab as Railway's own Postgres: Data, Stats, Config and Connect, plus Backups, Metrics and Console. Verified on a live Railway deploy:
 
