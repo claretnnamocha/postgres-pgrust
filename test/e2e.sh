@@ -90,7 +90,8 @@ for _ in $(seq 1 60); do docker exec "$ID" pg_isready -h /var/run/postgresql -q 
   && pass "data persisted" || fail "data lost after restart"
 FP2=$(docker exec "$ID" openssl x509 -noout -fingerprint -in /var/lib/postgresql/data/certs/server.crt)
 [ "$FP1" = "$FP2" ] && pass "certificates kept" || fail "certificates rotated on a plain restart"
-docker logs "$ID" 2>&1 | grep -qiE 'crash recovery|not properly shut down' && fail "unclean shutdown on restart" || pass "clean shutdown"
+LOGS=$(docker logs "$ID" 2>&1)
+if grep -qiE 'crash recovery|not properly shut down' <<<"$LOGS"; then fail "unclean shutdown on restart"; else pass "clean shutdown"; fi
 
 echo "== renewal keeps the root CA"
 docker rm -f "$ID" >/dev/null
@@ -98,7 +99,8 @@ docker run --rm -v "$VOL:/var/lib/postgresql/data" --entrypoint bash "$IMAGE" -c
   'cd /var/lib/postgresql/data/certs && openssl x509 -req -in <(openssl req -new -key server.key -subj /CN=localhost) \
    -CA root.crt -CAkey root.key -days 5 -out server.crt 2>/dev/null && chown postgres:postgres server.crt'
 start
-docker logs "$ID" 2>&1 | grep -q 're-signing the server certificate only' && pass "expiring server cert renewed" || fail "no renewal"
+LOGS=$(docker logs "$ID" 2>&1)
+grep -q 're-signing the server certificate only' <<<"$LOGS" && pass "expiring server cert renewed" || fail "no renewal"
 client "$PASS" "host=$ALIAS dbname=appdb user=postgres sslmode=verify-full sslrootcert=/root.crt" 'select 1' >/dev/null \
   && pass "previously pinned root.crt still verifies" || fail "pinned root broke after renewal"
 
