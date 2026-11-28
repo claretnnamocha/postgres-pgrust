@@ -15,6 +15,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/postgres-pgrust
+  # Docker Hub mirror: switches on by itself once the repo has the
+  # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets.
+  DOCKERHUB_IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/postgres-pgrust
+  DOCKERHUB_ENABLED: ${{ secrets.DOCKERHUB_TOKEN != '' && secrets.DOCKERHUB_USERNAME != '' }}
 
 jobs:
   build:
@@ -23,11 +27,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # pgrust tag on Docker Hub  ->  tags published here
+          # One entry per pgrust release we ship. The Postgres-compatible
+          # version is read from the built image, so tags follow pgrust.
+          #   stable -> 18, 18.6, 18.6-pgrust0.3, pgrust-0.3, latest
+          #   beta   -> pgrust-0.4-beta (never semver, so Railway never
+          #             offers it as an update)
           - pgrust: v0.3
-            tags: v0.3,latest
+            channel: stable
           - pgrust: v0.4-beta
-            tags: v0.4-beta
+            channel: beta
     steps:
       - uses: actions/checkout@v7
 
@@ -55,14 +63,35 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request' && env.DOCKERHUB_ENABLED == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Compute tags
         id: tags
         run: |
+          set -euo pipefail
+          ver="${{ matrix.pgrust }}"; ver="${ver#v}"
+          pg="$(docker run --rm --entrypoint /usr/local/bin/pgrust-postgres postgres-pgrust:test --version \
+                | grep -oE '[0-9]+\.[0-9]+' | grep -E '^1[0-9]\.' | head -1)"
+          [ -n "$pg" ] || { echo "could not read the Postgres version from the image" >&2; exit 1; }
+          major="${pg%%.*}"
+          if [ "${{ matrix.channel }}" = stable ]; then
+            names="$major $pg $pg-pgrust$ver pgrust-$ver latest"
+          else
+            names="pgrust-$ver"
+          fi
+          repos="$IMAGE"
+          [ "$DOCKERHUB_ENABLED" = true ] && repos="$repos $DOCKERHUB_IMAGE"
           out=""
-          for t in $(echo "${{ matrix.tags }}" | tr ',' ' '); do
-            out="${out}${IMAGE}:${t},"
-          done
+          for r in $repos; do for n in $names; do out="$out$r:$n,"; done; done
           echo "list=${out%,}" >> "$GITHUB_OUTPUT"
+          echo "pg=$pg" >> "$GITHUB_OUTPUT"
+          echo "Postgres-compatible version: $pg"
+          echo "Tags: ${out%,}" | tr ',' '\n'
 
       - name: Build and push (amd64 + arm64)
         if: github.event_name != 'pull_request'
@@ -80,7 +109,7 @@ jobs:
             org.opencontainers.image.url=https://github.com/${{ github.repository }}
             org.opencontainers.image.documentation=https://github.com/${{ github.repository }}#readme
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ matrix.pgrust }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.pg }}-pgrust${{ matrix.pgrust }}
             org.opencontainers.image.vendor=Claret Nnamocha
             org.opencontainers.image.licenses=MIT AND AGPL-3.0-only
             org.opencontainers.image.base.name=docker.io/malisper/pgrust:${{ matrix.pgrust }}

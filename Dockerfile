@@ -6,6 +6,8 @@
 #   * self-signed x509v3 certificates, generated on first boot and renewed
 #     automatically when they are close to expiring
 #   * ssl=on, passed to the server on every boot
+#   * Railway's server defaults: pg_stat_statements preloaded, and
+#     max_connections 500 (capped to what the open-file limit allows)
 #   * guard rails for Railway volume and PGDATA paths
 ARG PGRUST_VERSION=v0.3
 FROM malisper/pgrust:${PGRUST_VERSION}
@@ -19,6 +21,8 @@ RUN set -eux; \
 
 COPY --chmod=755 init-ssl.sh /usr/local/bin/init-ssl.sh
 COPY --chmod=755 wrapper.sh /usr/local/bin/wrapper.sh
+COPY --chmod=755 pg-defaults.sh /usr/local/bin/pg-defaults.sh
+COPY --chmod=755 pg-defaults.sh /docker-entrypoint-initdb.d/00-pg-defaults.sh
 
 # Keep the data directory one level below the volume mount. initdb refuses a
 # non-empty directory, and the certs/ folder lives next to it on the volume.

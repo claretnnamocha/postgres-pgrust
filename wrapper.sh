@@ -57,6 +57,13 @@ if [ "$is_server_cmd" = true ]; then
   # --- Certificates -----------------------------------------------------------
   /usr/local/bin/init-ssl.sh
 
+  # --- Server defaults on existing volumes ----------------------------------
+  # New databases get these from /docker-entrypoint-initdb.d; volumes created
+  # before a default was introduced get it here.
+  if [ -s "$PGDATA/PG_VERSION" ]; then
+    /usr/local/bin/pg-defaults.sh "$PGDATA"
+  fi
+
   # --- Server flags -----------------------------------------------------------
   # SSL settings go on the command line instead of into postgresql.conf, so
   # they apply to existing data directories too and are never duplicated.
@@ -67,7 +74,53 @@ if [ "$is_server_cmd" = true ]; then
     -c "ssl_key_file=$SSL_DIR/server.key" \
     -c "ssl_ca_file=$SSL_DIR/root.crt"
 
-  log "starting pgrust with SSL enabled (PGDATA=$PGDATA)"
+  # --- Connections -----------------------------------------------------------
+  # Railway's Postgres image runs with max_connections = 500 (room for
+  # PgBouncer). pgrust runs every session as a thread in ONE process, so the
+  # whole server shares one open-file limit and needs about 68 descriptors per
+  # session (plus ~50 background sessions). Raise the soft limit as far as the
+  # container allows, then ask for 500 or as many as actually fit.
+  #
+  # Passed on the command line, recomputed every boot, so it follows the
+  # platform's limit. Precedence, highest first:
+  #   1. a -c max_connections=N flag in the start command
+  #   2. PG_MAX_CONNECTIONS (also the escape hatch: it overrides a stored
+  #      ALTER SYSTEM value that is too high for the server to start)
+  #   3. ALTER SYSTEM SET max_connections (postgresql.auto.conf)
+  #   4. default: 500, capped to what the open-file limit fits
+  ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
+  nofile="$(ulimit -n)"
+  if [ "$nofile" = unlimited ]; then fits=100000; else fits=$(( nofile / 70 - 50 )); fi
+  user_set_max=false
+  case " $* " in *"max_connections="*) user_set_max=true ;; esac
+  if [ "$user_set_max" = false ] && [ -z "${PG_MAX_CONNECTIONS:-}" ]; then
+    stored="$(grep -E '^[[:space:]]*max_connections[[:space:]]*=' "$PGDATA/postgresql.auto.conf" 2>/dev/null | tail -1 | grep -oE '[0-9]+' | head -1 || true)"
+    if [ -n "$stored" ]; then
+      user_set_max=true
+      if [ "$stored" -gt "$fits" ]; then
+        log "WARNING: max_connections=$stored (ALTER SYSTEM) needs more open files than the limit of $nofile allows (about $fits fit). pgrust will refuse to start; set PG_MAX_CONNECTIONS=$fits to override it." >&2
+      fi
+    fi
+  fi
+  if [ "$user_set_max" = false ]; then
+    wanted="${PG_MAX_CONNECTIONS:-500}"
+    case "$wanted" in ''|0|*[!0-9]*) log "PG_MAX_CONNECTIONS='$wanted' is not a positive integer; using 500" >&2; wanted=500 ;; esac
+    if [ -n "${PG_MAX_CONNECTIONS:-}" ] && [ "$wanted" -gt "$fits" ]; then
+      log "WARNING: PG_MAX_CONNECTIONS=$wanted needs more open files than the limit of $nofile allows (about $fits fit); capping to $fits" >&2
+    fi
+    if [ "$fits" -ge "$wanted" ]; then
+      max_conn="$wanted"
+    elif [ "$fits" -ge 20 ]; then
+      max_conn="$fits"
+      log "open-file limit is $nofile, which fits $fits connections; using max_connections=$fits instead of $wanted"
+    else
+      max_conn=""
+      log "open-file limit is only $nofile; leaving max_connections at pgrust's default" >&2
+    fi
+    [ -n "$max_conn" ] && set -- "$@" -c "max_connections=$max_conn"
+  fi
+
+  log "starting pgrust with SSL enabled (PGDATA=$PGDATA, open-file limit ${nofile}, max_connections ${max_conn:-user-set})"
 fi
 
 exec /usr/local/bin/docker-entrypoint.sh "$@"

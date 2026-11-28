@@ -74,6 +74,14 @@ URL="host=$ALIAS dbname=appdb user=postgres sslmode=require"
   && pass "Data tab: table listing" || fail "table listing"
 client "$PASS" "$URL" "select count(*) from information_schema.columns where table_name='e2e'; select pg_size_pretty(pg_database_size(current_database()))" >/dev/null \
   && pass "Stats: columns and database size" || fail "stats queries"
+[ "$(client "$PASS" "$URL" "show shared_preload_libraries")" = pg_stat_statements ] \
+  && pass "Railway defaults: pg_stat_statements preloaded" || fail "pg_stat_statements not preloaded"
+client "$PASS" "$URL" "create extension if not exists pg_stat_statements; select count(*) from pg_stat_statements" >/dev/null \
+  && pass "Stats: Query Statistics (pg_stat_statements) works" || fail "pg_stat_statements unusable"
+MAXC="$(client "$PASS" "$URL" "show max_connections")"
+NOFILE="$(docker exec "$ID" bash -c 'ulimit -Hn')"
+if [ "$NOFILE" = unlimited ]; then WANT=500; else WANT=$(( NOFILE / 70 - 50 )); [ "$WANT" -gt 500 ] && WANT=500; fi
+[ "$MAXC" = "$WANT" ] && pass "Railway defaults: max_connections=$MAXC (open-file limit $NOFILE)" || fail "max_connections=$MAXC, expected $WANT"
 client "$PASS" "$URL" "create extension if not exists vector; create extension if not exists pg_trgm" >/dev/null \
   && pass "Extensions: vector and pg_trgm install" || fail "extensions"
 NEWPASS="rotated-$(date +%s)"
