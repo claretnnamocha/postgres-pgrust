@@ -85,7 +85,7 @@ Deployed `ghcr.io/claretnnamocha/postgres-pgrust:18` in a throwaway project with
 | Certificate SANs | localhost, private domain, TCP proxy domain |
 | High Availability, in-place major upgrades | Gated to Railway-built images; offers "Stage postgres-ssl:18" (an engine swap) |
 | Logs | Server log on stderr shows as errors; fixed with `LOG_TO_STDOUT=true` |
-| Add PgBouncer | Deferred: an add-on service, tested locally (SCRAM + TLS + transaction pooling); live check later |
+| Add PgBouncer | **Tested live** on Railway with the PgBouncer template (`OpUzwe`, PgBouncer 1.24.1): transaction pooling, `PGBOUNCER_SERVER_TLS_SSLMODE=require` (upstream `ssl=t`), admin console, DDL, rollback, 60-client pgbench held to 20 pgrust connections, 0 failed transactions |
 
 ## Template
 

@@ -123,6 +123,20 @@ Railway turns on its database dashboard by recognising the image (the image name
 4. Optional: right-click the service > **Config > Icon** and use `https://raw.githubusercontent.com/claretnnamocha/postgres-pgrust/main/docs/assets/pgrust-icon-512.png`.
 5. Other services connect with `${{pgrust.DATABASE_URL}}`. **Public Access** under Networking adds a TCP proxy and `DATABASE_PUBLIC_URL`; the server certificate covers that domain too.
 
+### Connection pooling with PgBouncer
+
+Railway's [PgBouncer template](https://railway.com/deploy/OpUzwe) works in front of pgrust. Its variables expect a service named `Postgres`, so point them at `pgrust` instead:
+
+```
+POSTGRESQL_HOST="${{pgrust.RAILWAY_PRIVATE_DOMAIN}}"
+POSTGRESQL_DATABASE="${{pgrust.PGDATABASE}}"
+POSTGRESQL_USERNAME="${{pgrust.PGUSER}}"
+POSTGRESQL_PASSWORD="${{pgrust.PGPASSWORD}}"
+PGBOUNCER_SERVER_TLS_SSLMODE="require"
+```
+
+`PGBOUNCER_SERVER_TLS_SSLMODE=require` keeps the PgBouncer to pgrust hop encrypted. Apps then connect with `${{PgBouncer.DATABASE_URL}}`. Tested on Railway with `PGBOUNCER_POOL_MODE=transaction`: queries, DDL, rollbacks, the PgBouncer admin console, and a 60-client pgbench run held to 20 pgrust connections with no failed transactions.
+
 ## Known limitations (from pgrust upstream)
 
 - Not production ready, and on-disk formats may change between pgrust releases. Take `pg_dump` backups before upgrading the pgrust tag.
