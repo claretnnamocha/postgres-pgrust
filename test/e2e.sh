@@ -1,10 +1,10 @@
 #!/bin/bash
-# End-to-end test for the pgrust-ssl image.
-# usage: test/e2e.sh [image]   (default: pgrust-ssl:test)
+# End-to-end test for the postgres-pgrust image.
+# usage: test/e2e.sh [image]   (default: postgres-pgrust:test)
 set -euo pipefail
 
-IMAGE="${1:-pgrust-ssl:test}"
-ID="pgrust-ssl-e2e-$$"
+IMAGE="${1:-postgres-pgrust:test}"
+ID="postgres-pgrust-e2e-$$"
 NET="$ID-net"
 VOL="$ID-vol"
 ALIAS="db.railway.internal"
@@ -25,7 +25,10 @@ start() {
   docker run -d --name "$ID" --network "$NET" --network-alias "$ALIAS" \
     -e POSTGRES_PASSWORD="$PASS" -e POSTGRES_DB=appdb \
     -e RAILWAY_ENVIRONMENT=test -e RAILWAY_VOLUME_MOUNT_PATH=/var/lib/postgresql/data \
-    -e RAILWAY_PRIVATE_DOMAIN="$ALIAS" "$@" \
+    -e RAILWAY_PRIVATE_DOMAIN="$ALIAS" -e RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60 -e SSL_CERT_DAYS=820 \
+    -e POSTGRES_USER=postgres -e PGDATA=/var/lib/postgresql/data/pgdata \
+    -e PGHOST="$ALIAS" -e PGPORT=5432 -e PGUSER=postgres -e PGPASSWORD="$PASS" -e PGDATABASE=appdb \
+    -e DATABASE_URL="postgresql://postgres:$PASS@$ALIAS:5432/appdb" "$@" \
     -v "$VOL:/var/lib/postgresql/data" "$IMAGE" >/dev/null
   for _ in $(seq 1 90); do
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$ID" 2>/dev/null)" = healthy ] && return 0
@@ -64,6 +67,20 @@ fi
 
 client "$PASS" "host=$ALIAS dbname=appdb user=postgres sslmode=require" \
   'create table e2e(v int); insert into e2e values (42)' >/dev/null
+
+echo "== Railway dashboard operations"
+URL="host=$ALIAS dbname=appdb user=postgres sslmode=require"
+[ "$(client "$PASS" "$URL" "select count(*) from information_schema.tables where table_schema='public' and table_name='e2e'")" = 1 ] \
+  && pass "Data tab: table listing" || fail "table listing"
+client "$PASS" "$URL" "select count(*) from information_schema.columns where table_name='e2e'; select pg_size_pretty(pg_database_size(current_database()))" >/dev/null \
+  && pass "Stats: columns and database size" || fail "stats queries"
+client "$PASS" "$URL" "create extension if not exists vector; create extension if not exists pg_trgm" >/dev/null \
+  && pass "Extensions: vector and pg_trgm install" || fail "extensions"
+NEWPASS="rotated-$(date +%s)"
+client "$PASS" "$URL" "alter user postgres with password '$NEWPASS'" >/dev/null
+if client "$PASS" "$URL" 'select 1' >/dev/null 2>&1; then fail "old password still works after regenerate"; fi
+client "$NEWPASS" "$URL" 'select 1' >/dev/null && pass "Config: regenerate password (old rejected, new accepted)" || fail "new password rejected"
+PASS="$NEWPASS"
 
 echo "== restart keeps data and certificates"
 FP1=$(docker exec "$ID" openssl x509 -noout -fingerprint -in /var/lib/postgresql/data/certs/server.crt)

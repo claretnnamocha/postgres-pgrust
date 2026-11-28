@@ -1,5 +1,5 @@
 #!/bin/bash
-# Boot wrapper for pgrust-ssl. Runs as root under tini, then hands off to the
+# Boot wrapper for postgres-pgrust. Runs as root under tini, then hands off to the
 # upstream pgrust docker-entrypoint.sh, which handles initdb, POSTGRES_* env
 # vars, /docker-entrypoint-initdb.d scripts and dropping to the postgres user.
 set -euo pipefail
@@ -8,8 +8,8 @@ EXPECTED_VOLUME_MOUNT_PATH="/var/lib/postgresql/data"
 SSL_DIR="${SSL_DIR:-$EXPECTED_VOLUME_MOUNT_PATH/certs}"
 export SSL_DIR
 
-log() { echo "pgrust-ssl: $*"; }
-die() { echo "pgrust-ssl: $*" >&2; exit 1; }
+log() { echo "postgres-pgrust: $*"; }
+die() { echo "postgres-pgrust: $*" >&2; exit 1; }
 
 # Only the server command gets the SSL treatment. Anything else (psql, bash,
 # postgres --version) runs straight through the upstream entrypoint.

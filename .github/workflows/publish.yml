@@ -14,7 +14,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/pgrust-ssl
+  IMAGE: ghcr.io/${{ github.repository_owner }}/postgres-pgrust
 
 jobs:
   build:
@@ -40,12 +40,12 @@ jobs:
           context: .
           load: true
           build-args: PGRUST_VERSION=${{ matrix.pgrust }}
-          tags: pgrust-ssl:test
+          tags: postgres-pgrust:test
           cache-from: type=gha,scope=${{ matrix.pgrust }}
           cache-to: type=gha,mode=max,scope=${{ matrix.pgrust }}
 
       - name: End-to-end test
-        run: test/e2e.sh pgrust-ssl:test
+        run: test/e2e.sh postgres-pgrust:test
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'

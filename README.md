@@ -1,4 +1,4 @@
-# pgrust-ssl
+# postgres-pgrust
 
 A ready-to-deploy [pgrust](https://github.com/malisper/pgrust) image (PostgreSQL rewritten in Rust) with SSL turned on out of the box. Modeled on Railway's [postgres-ssl](https://github.com/railwayapp-templates/postgres-ssl) template.
 
@@ -17,9 +17,9 @@ A ready-to-deploy [pgrust](https://github.com/malisper/pgrust) image (PostgreSQL
 ## Quick start
 
 ```bash
-docker build -t pgrust-ssl .
+docker build -t postgres-pgrust .
 docker run -d --name pgrust -e POSTGRES_PASSWORD=secret -p 5432:5432 \
-  -v pgrust-data:/var/lib/postgresql/data pgrust-ssl
+  -v pgrust-data:/var/lib/postgresql/data postgres-pgrust
 
 psql "postgresql://postgres:secret@localhost:5432/postgres?sslmode=require"
 ```
@@ -57,26 +57,49 @@ Published to GHCR by `.github/workflows/publish.yml` (multi-arch, amd64 + arm64,
 | `latest`, `v0.3` | `malisper/pgrust:v0.3` |
 | `v0.4-beta` | `malisper/pgrust:v0.4-beta` |
 
-Add a row to the workflow matrix when pgrust ships a new release. To build against a specific version locally: `docker build --build-arg PGRUST_VERSION=v0.4-beta -t pgrust-ssl:v0.4-beta .`
+Add a row to the workflow matrix when pgrust ships a new release. To build against a specific version locally: `docker build --build-arg PGRUST_VERSION=v0.4-beta -t postgres-pgrust:v0.4-beta .`
 
 ## Deploying on Railway
 
-1. Push this repo to GitHub. The workflow publishes `ghcr.io/<you>/pgrust-ssl`. Make the package public in GitHub so Railway can pull it.
-2. In Railway, create a service from the Docker image `ghcr.io/<you>/pgrust-ssl:latest`.
-3. Add a volume mounted at **`/var/lib/postgresql/data`** (the image refuses to boot otherwise).
-4. Set variables:
+The goal is the same experience as Railway's own Postgres: the elephant service card, the **Database** tab (Data, Stats, Config with password regeneration, Connect), Backups, Metrics and Console, with pgrust as the engine.
+
+Railway turns on its database dashboard by detecting the service's source image, so the image name deliberately contains `postgres`.
+
+1. Push this repo to GitHub. The workflow publishes `ghcr.io/<you>/postgres-pgrust`. Make the package public so Railway can pull it.
+2. In Railway: **New > Docker Image** > `ghcr.io/<you>/postgres-pgrust:latest`.
+3. Add a volume mounted at **`/var/lib/postgresql/data`**.
+4. Paste these into **Variables > Raw Editor**. They are the same 12 variables Railway's Postgres template sets:
 
    ```
-   POSTGRES_USER=postgres
-   POSTGRES_PASSWORD=${{secret(32)}}
-   POSTGRES_DB=railway
-   PGDATA=/var/lib/postgresql/data/pgdata
-   DATABASE_URL=postgresql://${{POSTGRES_USER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{POSTGRES_DB}}
-   DATABASE_PUBLIC_URL=postgresql://${{POSTGRES_USER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_TCP_PROXY_DOMAIN}}:${{RAILWAY_TCP_PROXY_PORT}}/${{POSTGRES_DB}}?sslmode=require
+   DATABASE_URL="postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}"
+   PGDATA="/var/lib/postgresql/data/pgdata"
+   PGDATABASE="${{POSTGRES_DB}}"
+   PGHOST="${{RAILWAY_PRIVATE_DOMAIN}}"
+   PGPASSWORD="${{POSTGRES_PASSWORD}}"
+   PGPORT="5432"
+   PGUSER="${{POSTGRES_USER}}"
+   POSTGRES_DB="railway"
+   POSTGRES_PASSWORD="${{ secret(32, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") }}"
+   POSTGRES_USER="postgres"
+   RAILWAY_DEPLOYMENT_DRAINING_SECONDS="60"
+   SSL_CERT_DAYS="820"
    ```
 
-5. For public access, enable a TCP proxy on port `5432` under Networking.
-6. To turn it into a one-click template, open the project's settings and choose "Create Template". The variables, volume and TCP proxy carry over.
+   Enabling **Public Access** under Networking adds a TCP proxy and `DATABASE_PUBLIC_URL`, exactly like the stock template. The server certificate includes the proxy domain, so `sslmode=verify-full` works there too.
+5. Turn the project into a template (project **Settings > Generate Template**), then publish it from your workspace's Templates page.
+
+What the image does to support each dashboard feature, all covered by `test/e2e.sh`:
+
+| Dashboard feature | What it needs from the engine | Status |
+|---|---|---|
+| Data tab (tables, rows, SQL box, New Table) | `information_schema`, `pg_catalog`, DML/DDL | Works |
+| Stats | `pg_database_size`, `pg_stat_*` | Works |
+| Config > Regenerate password | `ALTER USER ... PASSWORD`, SCRAM auth | Works: old password rejected, new accepted |
+| Extensions | `pg_available_extensions`, `CREATE EXTENSION` | 49 bundled, including `vector`, `pg_trgm`, `pgcrypto`, `uuid-ossp` |
+| Connect (private, public, `railway connect`) | Postgres wire protocol + TLS | Works with `sslmode=require` and `verify-full` |
+| Backups, Metrics, Console | Volume and container level | Engine-independent |
+
+Not carried over: the "Minor Update Available / Upgrade to 18.x" banner is specific to Railway's own image, and pgBackRest point-in-time recovery is not included.
 
 ## Known limitations (from pgrust upstream)
 
@@ -88,8 +111,8 @@ Add a row to the workflow matrix when pgrust ships a new release. To build again
 ## Testing
 
 ```bash
-docker build -t pgrust-ssl:test .
-test/e2e.sh pgrust-ssl:test
+docker build -t postgres-pgrust:test .
+test/e2e.sh postgres-pgrust:test
 ```
 
 The test boots the image on a private network and checks TLS, `verify-full`, password auth, persistence across restarts, certificate renewal and the guard rails. CI runs it before every publish.

@@ -1,4 +1,4 @@
-# pgrust-ssl: pgrust (PostgreSQL rewritten in Rust) with SSL enabled out of the box.
+# postgres-pgrust: pgrust (PostgreSQL rewritten in Rust) with SSL enabled out of the box.
 #
 # Modeled on railwayapp-templates/postgres-ssl. The upstream pgrust image is
 # already a drop-in for the official postgres image (same env vars, same
