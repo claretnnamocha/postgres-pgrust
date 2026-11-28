@@ -85,3 +85,17 @@ jobs:
             org.opencontainers.image.licenses=MIT AND AGPL-3.0-only
             org.opencontainers.image.base.name=docker.io/malisper/pgrust:${{ matrix.pgrust }}
           cache-from: type=gha,scope=${{ matrix.pgrust }}
+
+  # Single, stable check for branch rules: passes only if every matrix build
+  # passed. Rulesets require "ci", so renaming tags never breaks protection.
+  ci:
+    if: always()
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: All builds passed
+        run: |
+          if [ "${{ needs.build.result }}" != "success" ]; then
+            echo "build result: ${{ needs.build.result }}"
+            exit 1
+          fi
