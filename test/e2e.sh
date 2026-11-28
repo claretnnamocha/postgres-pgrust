@@ -1,0 +1,94 @@
+#!/bin/bash
+# End-to-end test for the pgrust-ssl image.
+# usage: test/e2e.sh [image]   (default: pgrust-ssl:test)
+set -euo pipefail
+
+IMAGE="${1:-pgrust-ssl:test}"
+ID="pgrust-ssl-e2e-$$"
+NET="$ID-net"
+VOL="$ID-vol"
+ALIAS="db.railway.internal"
+PASS="e2e-$(date +%s)"
+
+cleanup() {
+  docker rm -f "$ID" >/dev/null 2>&1 || true
+  docker volume rm "$VOL" >/dev/null 2>&1 || true
+  docker network rm "$NET" >/dev/null 2>&1 || true
+  rm -f "/tmp/$ID-root.crt"
+}
+trap cleanup EXIT
+
+pass() { echo "  PASS  $*"; }
+fail() { echo "  FAIL  $*" >&2; docker logs "$ID" 2>&1 | tail -40 >&2 || true; exit 1; }
+
+start() {
+  docker run -d --name "$ID" --network "$NET" --network-alias "$ALIAS" \
+    -e POSTGRES_PASSWORD="$PASS" -e POSTGRES_DB=appdb \
+    -e RAILWAY_ENVIRONMENT=test -e RAILWAY_VOLUME_MOUNT_PATH=/var/lib/postgresql/data \
+    -e RAILWAY_PRIVATE_DOMAIN="$ALIAS" "$@" \
+    -v "$VOL:/var/lib/postgresql/data" "$IMAGE" >/dev/null
+  for _ in $(seq 1 90); do
+    [ "$(docker inspect -f '{{.State.Health.Status}}' "$ID" 2>/dev/null)" = healthy ] && return 0
+    [ "$(docker inspect -f '{{.State.Running}}' "$ID")" = true ] || fail "container exited during startup"
+    sleep 1
+  done
+  fail "container did not become healthy"
+}
+
+# Run psql from a separate client container, over the network, like a real app.
+client() {
+  local pw="$1" conninfo="$2" sql="$3"
+  docker run --rm --network "$NET" -v "/tmp/$ID-root.crt:/root.crt:ro" -e PGPASSWORD="$pw" \
+    --entrypoint psql "$IMAGE" "$conninfo" -tAc "$sql"
+}
+
+docker network create "$NET" >/dev/null
+docker volume create "$VOL" >/dev/null
+
+echo "== first boot"
+start
+docker cp "$ID:/var/lib/postgresql/data/certs/root.crt" "/tmp/$ID-root.crt"
+pass "server initialised and healthy"
+
+[ "$(client "$PASS" "host=$ALIAS dbname=appdb user=postgres sslmode=require" \
+  'select ssl from pg_stat_ssl where pid = pg_backend_pid()')" = t ] && pass "sslmode=require uses TLS" || fail "sslmode=require"
+
+client "$PASS" "host=$ALIAS dbname=appdb user=postgres sslmode=verify-full sslrootcert=/root.crt" 'select 1' >/dev/null \
+  && pass "sslmode=verify-full against RAILWAY_PRIVATE_DOMAIN" || fail "verify-full"
+
+if client wrong "host=$ALIAS user=postgres sslmode=require" 'select 1' >/dev/null 2>&1; then
+  fail "wrong password was accepted"
+else
+  pass "wrong password rejected"
+fi
+
+client "$PASS" "host=$ALIAS dbname=appdb user=postgres sslmode=require" \
+  'create table e2e(v int); insert into e2e values (42)' >/dev/null
+
+echo "== restart keeps data and certificates"
+FP1=$(docker exec "$ID" openssl x509 -noout -fingerprint -in /var/lib/postgresql/data/certs/server.crt)
+docker restart "$ID" >/dev/null
+for _ in $(seq 1 60); do docker exec "$ID" pg_isready -h /var/run/postgresql -q && break; sleep 1; done
+[ "$(client "$PASS" "host=$ALIAS dbname=appdb user=postgres sslmode=require" 'select v from e2e')" = 42 ] \
+  && pass "data persisted" || fail "data lost after restart"
+FP2=$(docker exec "$ID" openssl x509 -noout -fingerprint -in /var/lib/postgresql/data/certs/server.crt)
+[ "$FP1" = "$FP2" ] && pass "certificates kept" || fail "certificates rotated on a plain restart"
+docker logs "$ID" 2>&1 | grep -qiE 'crash recovery|not properly shut down' && fail "unclean shutdown on restart" || pass "clean shutdown"
+
+echo "== renewal keeps the root CA"
+docker rm -f "$ID" >/dev/null
+docker run --rm -v "$VOL:/var/lib/postgresql/data" --entrypoint bash "$IMAGE" -c \
+  'cd /var/lib/postgresql/data/certs && openssl x509 -req -in <(openssl req -new -key server.key -subj /CN=localhost) \
+   -CA root.crt -CAkey root.key -days 5 -out server.crt 2>/dev/null && chown postgres:postgres server.crt'
+start
+docker logs "$ID" 2>&1 | grep -q 're-signing the server certificate only' && pass "expiring server cert renewed" || fail "no renewal"
+client "$PASS" "host=$ALIAS dbname=appdb user=postgres sslmode=verify-full sslrootcert=/root.crt" 'select 1' >/dev/null \
+  && pass "previously pinned root.crt still verifies" || fail "pinned root broke after renewal"
+
+echo "== guard rails"
+docker run --rm -e POSTGRES_PASSWORD=x -e RAILWAY_ENVIRONMENT=test -e RAILWAY_VOLUME_MOUNT_PATH=/data "$IMAGE" >/dev/null 2>&1 \
+  && fail "booted with the wrong Railway volume path" || pass "wrong Railway volume path refused"
+docker run --rm -e POSTGRES_PASSWORD=x -e PGDATA=/tmp/pg "$IMAGE" >/dev/null 2>&1 \
+  && fail "booted with PGDATA off the volume" || pass "PGDATA outside the volume refused"
+
+echo "All tests passed."

@@ -1,0 +1,17 @@
+services:
+  db:
+    build: .
+    # or, once published: image: ghcr.io/<your-github-user>/pgrust-ssl:latest
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: app
+      # Extra names to put in the server certificate, for sslmode=verify-full
+      SSL_EXTRA_SANS: DNS:db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
