@@ -36,6 +36,8 @@ RUN set -eux; \
     pgbackrest version; \
     install -d -m 0750 -o postgres -g postgres /etc/pgbackrest
 
+COPY --chmod=755 pitr/pg_controldata-shim.sh /usr/local/lib/pg_controldata-shim.sh
+RUN command -v pg_controldata >/dev/null || ln -s /usr/local/lib/pg_controldata-shim.sh /usr/local/bin/pg_controldata
 COPY --chmod=755 pitr/pitr.sh /usr/local/bin/pitr.sh
 COPY --chmod=755 pitr/pgbackrest-env-wrapper.sh /usr/local/bin/pgbackrest
 COPY --chmod=755 pitr/pgbackrest-archive-push-wrapper.sh /usr/local/bin/pgbackrest-archive-push-wrapper.sh

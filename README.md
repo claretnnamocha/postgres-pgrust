@@ -22,6 +22,7 @@ A community template, modeled on Railway's [postgres-ssl](https://github.com/rai
 - `sslmode=verify-full` support: the certificate covers `localhost`, `127.0.0.1`, `RAILWAY_PRIVATE_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN` and anything in `SSL_EXTRA_SANS`.
 - Guard rails: refuses to boot if the Railway volume is mounted in the wrong place or `PGDATA` is not on the volume, and waits for an overlapping old container to release the volume during redeploys.
 - Railway's server defaults: `pg_stat_statements` preloaded (the Stats tab's Query Statistics needs it) and `max_connections` of 500 for PgBouncer, capped to what the container's open-file limit allows. Settings you change with `ALTER SYSTEM` always win.
+- Point-in-time recovery with pgBackRest, using the same `WAL_ARCHIVE_*` / `WAL_RECOVER_FROM_*` variables and the same scripts as Railway's own Postgres image. Off until you set the variables. See [Point-in-time recovery](#point-in-time-recovery).
 - `tini` as PID 1 for clean shutdowns, plus a Docker `HEALTHCHECK`.
 
 ## Quick start
@@ -94,6 +95,7 @@ Railway turns on its database dashboard by recognising the image (the image name
 | Config: Extensions install / uninstall | Works, 49 bundled including `vector`, `pg_trgm`, `pgcrypto`, `uuid-ossp` |
 | Connect: private network, public network, `railway connect` | Works with `sslmode=require` and `verify-full` |
 | Backups, Metrics, Console | Works (volume and container level) |
+| Point-in-time recovery | Works by setting variables yourself (below). Railway's **Enable PITR** button is only offered on Railway-built images |
 | Config: High Availability, in-place major upgrades | **Not available.** Railway only offers these on its own Postgres images |
 
 > **Do not click "Stage postgres-ssl:18"** in the Config tab unless you mean to leave pgrust. Railway offers it next to High Availability and Version; it swaps your service to Railway's stock Postgres image.
@@ -123,6 +125,39 @@ Railway turns on its database dashboard by recognising the image (the image name
 4. Optional: right-click the service > **Config > Icon** and use `https://raw.githubusercontent.com/claretnnamocha/postgres-pgrust/main/docs/assets/pgrust-icon-512.png`.
 5. Other services connect with `${{pgrust.DATABASE_URL}}`. **Public Access** under Networking adds a TCP proxy and `DATABASE_PUBLIC_URL`; the server certificate covers that domain too.
 
+### Point-in-time recovery
+
+The image carries Railway's own point-in-time recovery code (copied from [postgres-ssl](https://github.com/railwayapp-templates/postgres-ssl), MIT), so it answers the same variables as Railway's Postgres. Railway's **Backups > Enable PITR** button only appears for Railway-built images, so set the variables yourself:
+
+1. In the project, **New > Bucket** and name it `pgrust-PITR`.
+2. Add these to the pgrust service and deploy:
+
+   ```
+   WAL_ARCHIVE_BUCKET="${{pgrust-PITR.BUCKET}}"
+   WAL_ARCHIVE_KEY="${{pgrust-PITR.ACCESS_KEY_ID}}"
+   WAL_ARCHIVE_SECRET="${{pgrust-PITR.SECRET_ACCESS_KEY}}"
+   WAL_ARCHIVE_REGION="${{pgrust-PITR.REGION}}"
+   WAL_ARCHIVE_ENDPOINT="${{pgrust-PITR.ENDPOINT}}"
+   ```
+
+   WAL is archived continuously and a background watcher takes the first full backup once archiving is healthy (within about 10 minutes), then a full backup weekly and a differential daily, keeping the last 4 fulls (about 4 weeks). The archive lives under `/pgbackrest/cluster-<system id>` in the bucket; the service logs it as `using repo1-path=...`.
+
+3. **To restore**, create a new service from the same image with its own empty volume at `/var/lib/postgresql/data`, the usual Postgres variables (copy them from the source service), and:
+
+   ```
+   WAL_RECOVER_FROM_BUCKET="${{pgrust-PITR.BUCKET}}"
+   WAL_RECOVER_FROM_KEY="${{pgrust-PITR.ACCESS_KEY_ID}}"
+   WAL_RECOVER_FROM_SECRET="${{pgrust-PITR.SECRET_ACCESS_KEY}}"
+   WAL_RECOVER_FROM_REGION="${{pgrust-PITR.REGION}}"
+   WAL_RECOVER_FROM_ENDPOINT="${{pgrust-PITR.ENDPOINT}}"
+   WAL_RECOVER_FROM_PATH="/pgbackrest/cluster-<system id>"
+   POSTGRES_RECOVERY_TARGET_TIME="2026-11-28 23:13:05+00"
+   ```
+
+   On first boot it restores the newest base backup before the target, replays WAL up to it, and promotes. The source is never touched; point your apps at the restored service when you are happy with it. The window starts at the first full backup, so you cannot restore to a time before PITR was turned on.
+
+pgrust note: pgrust keeps a relation cache in `pg_internal.init.pgrust` files that pgBackRest does not recognise. They are left out of every backup (pgrust rebuilds them), otherwise pgBackRest would flag them and refuse to restore. Tested end to end on Railway with a real bucket, and in CI against both pgrust versions (`test/pitr.sh`).
+
 ### Connection pooling with PgBouncer
 
 Railway's [PgBouncer template](https://railway.com/deploy/OpUzwe) works in front of pgrust. Its variables expect a service named `Postgres`, so point them at `pgrust` instead:
@@ -142,7 +177,7 @@ PGBOUNCER_SERVER_TLS_SSLMODE="require"
 - Not production ready, and on-disk formats may change between pgrust releases. Take `pg_dump` backups before upgrading the pgrust tag.
 - Only the extensions bundled with pgrust are available (49, including `vector`, `pgcrypto`, `pg_trgm` and `pg_stat_statements`). Other C extensions such as PostGIS or pgaudit cannot be loaded; there is no stable extension ABI yet.
 - PL/Python, PL/Perl and PL/Tcl are not ported.
-- This template does not include Railway's pgBackRest WAL archiving, point-in-time recovery, High Availability or major-version upgrade jobs.
+- High Availability and Railway's major-version upgrade jobs are not included. Point-in-time recovery is included, but Railway's dashboard button for it is not available (see above).
 
 ## Testing
 

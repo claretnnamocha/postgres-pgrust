@@ -61,6 +61,8 @@ docker logs "$SRC" 2>&1 | grep -qE "checksum warning|invalid page checksum" \
   && fail "pgBackRest reported checksum problems (pgrust cache files not excluded?)" \
   || pass "no checksum warnings (pgrust cache files excluded)"
 REPO=$(docker exec "$SRC" cat /var/lib/postgresql/data/pgdata/.pgbackrest_repo_path)
+sysid=$(sql "$SRC" "select system_identifier from pg_control_system()")
+[ "$REPO" = "/pgbackrest/cluster-$sysid" ] && pass "archive folder named after the cluster's system identifier" || fail "repo path $REPO does not match system identifier $sysid"
 
 sql "$SRC" "create table t(id int primary key, note text); insert into t select g,'before' from generate_series(1,500) g; create extension vector; create table v(e vector(3)); insert into v values ('[1,2,3]')" >/dev/null
 sql "$SRC" "select pg_switch_wal()" >/dev/null; sleep 3
