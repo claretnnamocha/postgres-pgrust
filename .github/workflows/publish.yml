@@ -29,7 +29,7 @@ jobs:
           - pgrust: v0.4-beta
             tags: v0.4-beta
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
