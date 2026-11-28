@@ -86,7 +86,7 @@ Railway turns on its database dashboard by detecting the service's source image,
    ```
 
    Enabling **Public Access** under Networking adds a TCP proxy and `DATABASE_PUBLIC_URL`, exactly like the stock template. The server certificate includes the proxy domain, so `sslmode=verify-full` works there too.
-5. Turn the project into a template (project **Settings > Generate Template**), then publish it from your workspace's Templates page.
+5. Turn the project into a template (project settings > **Create Template**), then publish it from your workspace's Templates page.
 
 What the image does to support each dashboard feature, all covered by `test/e2e.sh`:
 
