@@ -1,7 +1,7 @@
 services:
   db:
     build: .
-    # or, once published: image: ghcr.io/<your-github-user>/postgres-pgrust:latest
+    # or, once published: image: ghcr.io/claretnnamocha/postgres-pgrust:latest
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: change-me

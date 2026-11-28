@@ -1,6 +1,13 @@
 # postgres-pgrust
 
-A ready-to-deploy [pgrust](https://github.com/malisper/pgrust) image (PostgreSQL rewritten in Rust) with SSL turned on out of the box. Modeled on Railway's [postgres-ssl](https://github.com/railwayapp-templates/postgres-ssl) template.
+[![Build, test and publish](https://github.com/claretnnamocha/postgres-pgrust/actions/workflows/publish.yml/badge.svg)](https://github.com/claretnnamocha/postgres-pgrust/actions/workflows/publish.yml)
+[![Image](https://img.shields.io/badge/ghcr.io-postgres--pgrust-2496ED?logo=docker&logoColor=white)](https://github.com/claretnnamocha/postgres-pgrust/pkgs/container/postgres-pgrust)
+[![Engine: pgrust](https://img.shields.io/badge/engine-pgrust-e0794a)](https://github.com/malisper/pgrust)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+PostgreSQL for [Railway](https://railway.com), powered by [pgrust](https://github.com/malisper/pgrust), the Rust rewrite of Postgres. It aims to give the same experience as Railway's built-in Postgres (Database tab, Stats, Config, Connect, Backups), with pgrust as the engine and SSL on out of the box.
+
+A community template, modeled on Railway's [postgres-ssl](https://github.com/railwayapp-templates/postgres-ssl). Not affiliated with the pgrust authors or Railway.
 
 > **pgrust is experimental.** Its authors say it is not production ready. Use it for side projects, experiments and benchmarking, and keep stock Postgres as the source of truth for data you cannot lose.
 
@@ -65,8 +72,8 @@ The goal is the same experience as Railway's own Postgres: the elephant service 
 
 Railway turns on its database dashboard by detecting the service's source image, so the image name deliberately contains `postgres`.
 
-1. Push this repo to GitHub. The workflow publishes `ghcr.io/<you>/postgres-pgrust`. Make the package public so Railway can pull it.
-2. In Railway: **New > Docker Image** > `ghcr.io/<you>/postgres-pgrust:latest`.
+1. Push this repo to GitHub. The workflow publishes `ghcr.io/claretnnamocha/postgres-pgrust`. Make the package public so Railway can pull it.
+2. In Railway: **New > Docker Image** > `ghcr.io/claretnnamocha/postgres-pgrust:latest`.
 3. Add a volume mounted at **`/var/lib/postgresql/data`**.
 4. Paste these into **Variables > Raw Editor**. They are the same 12 variables Railway's Postgres template sets:
 
@@ -119,4 +126,6 @@ The test boots the image on a private network and checks TLS, `verify-full`, pas
 
 ## License
 
-The scripts in this repo are MIT. The resulting image contains pgrust, which is licensed AGPL-3.0, so images you distribute are subject to its terms.
+The scripts in this repo are [MIT](LICENSE). The published image contains pgrust (AGPL-3.0) and the PostgreSQL client tools (PostgreSQL License); see [NOTICE](NOTICE).
+
+See also: [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md) · [Railway parity checklist](docs/PARITY.md)

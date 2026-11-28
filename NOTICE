@@ -1,0 +1,20 @@
+postgres-pgrust
+Copyright (c) 2026 Claret Nnamocha
+
+The scripts, Dockerfile, tests and documentation in this repository are
+licensed under the MIT License (see LICENSE).
+
+The container images built from this repository are based on
+malisper/pgrust (https://github.com/malisper/pgrust), which is licensed under
+the GNU Affero General Public License v3.0, and include the PostgreSQL client
+tools, licensed under the PostgreSQL License. Anyone distributing those images
+must comply with those licenses. Source for pgrust is available at the link
+above.
+
+This is a community project. It is not affiliated with or endorsed by the
+pgrust authors, the PostgreSQL Global Development Group, or Railway.
+"PostgreSQL" and "Postgres" are trademarks of the PostgreSQL Community
+Association of Canada.
+
+docs/assets/pgrust-favicon.svg and docs/assets/pgrust-icon-512.png are copied
+from the pgrust repository for reference and belong to their authors.

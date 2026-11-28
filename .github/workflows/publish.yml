@@ -74,7 +74,14 @@ jobs:
           build-args: PGRUST_VERSION=${{ matrix.pgrust }}
           tags: ${{ steps.tags.outputs.list }}
           labels: |
+            org.opencontainers.image.title=postgres-pgrust
+            org.opencontainers.image.description=PostgreSQL template for Railway powered by pgrust, the Rust rewrite of Postgres. SSL out of the box, Railway's built-in database dashboard, one-click deploy.
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=pgrust (PostgreSQL rewritten in Rust) with SSL enabled out of the box
-            org.opencontainers.image.licenses=AGPL-3.0
+            org.opencontainers.image.url=https://github.com/${{ github.repository }}
+            org.opencontainers.image.documentation=https://github.com/${{ github.repository }}#readme
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ matrix.pgrust }}
+            org.opencontainers.image.vendor=Claret Nnamocha
+            org.opencontainers.image.licenses=MIT AND AGPL-3.0-only
+            org.opencontainers.image.base.name=docker.io/malisper/pgrust:${{ matrix.pgrust }}
           cache-from: type=gha,scope=${{ matrix.pgrust }}
