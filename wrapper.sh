@@ -64,6 +64,40 @@ if [ "$is_server_cmd" = true ]; then
     /usr/local/bin/pg-defaults.sh "$PGDATA"
   fi
 
+  # --- Point-in-time recovery ------------------------------------------------
+  # Same env contract and code as Railway's own Postgres image (see pitr.sh).
+  # With no WAL_ARCHIVE_* / WAL_RECOVER_FROM_* variables every step below is a
+  # no-op. On an empty volume with WAL_RECOVER_FROM_* + a target time, this is
+  # where the database is restored from the bucket, before initdb would run.
+  POSTGRES_CONF_FILE="$PGDATA/postgresql.conf"
+  UPGRADE_MARKER_FILE="$EXPECTED_VOLUME_MOUNT_PATH/.railway-major-upgrade.json"
+  pitr_active=false
+  if [ -n "${WAL_ARCHIVE_BUCKET:-}${WAL_RECOVER_FROM_BUCKET:-}" ]; then pitr_active=true; fi
+  # The copied code is written for plain `set -e`.
+  set +u +o pipefail
+  # shellcheck source=pitr/pitr.sh
+  . /usr/local/bin/pitr.sh
+  compute_volume_thresholds
+  if [ -z "${WAL_DROP_THRESHOLD_MB:-}" ]; then
+    export WAL_DROP_THRESHOLD_MB="$COMPUTED_WAL_DROP_MB"
+  fi
+  render_pgbackrest_conf
+  restore_from_pgbackrest_if_empty_volume
+  clear_pgbackrest_state_if_disabled
+  apply_pgbackrest_archive_conf
+  configure_pgbackrest_recovery
+  if [ "$pitr_active" = true ]; then
+    # Keep pgBackRest's libpq calls on the local socket (an app-style
+    # PGHOST=<private domain> would make it try to reach itself over the
+    # network). Same as Railway's image.
+    unset PGHOST PGHOSTADDR PGPORT
+    if [ -n "${WAL_ARCHIVE_BUCKET:-}" ] && [ -f "$PGDATA/global/pg_control" ] && [ ! -f "$PGBACKREST_REPO_PATH_MARKER" ]; then
+      log "pgbackrest: pre-fork repo-path marker = $(derive_pgbackrest_repo_path)"
+    fi
+    reanchor_pgbackrest_repo_path_if_reidentified || true
+  fi
+  set -u -o pipefail
+
   # --- Server flags -----------------------------------------------------------
   # SSL settings go on the command line instead of into postgresql.conf, so
   # they apply to existing data directories too and are never duplicated.
@@ -122,6 +156,21 @@ if [ "$is_server_cmd" = true ]; then
 
   log "starting pgrust with SSL enabled (PGDATA=$PGDATA, open-file limit ${nofile}, max_connections ${max_conn:-user-set})"
 
+  if [ "$pitr_active" = true ]; then
+    set +u +o pipefail
+    # Background helpers: stanza bootstrap and the backup watcher (first base
+    # backup once archiving is healthy, then weekly full + daily diff).
+    bootstrap_pgbackrest_stanza
+    fork_pgbackrest_backup_watcher
+    # Replaying WAL toward a PITR target: tighter restartpoints so pg_wal is
+    # reclaimed during a long replay (Railway's image does the same).
+    if [ -f "$PGDATA/recovery.signal" ] && [ -n "${WAL_RECOVER_FROM_BUCKET:-}" ]; then
+      log "pgbackrest: checkpoint_timeout=${PITR_RECOVERY_CHECKPOINT_TIMEOUT} max_wal_size=${PITR_RECOVERY_MAX_WAL_SIZE} for this replay boot"
+      set -- "$@" -c "checkpoint_timeout=${PITR_RECOVERY_CHECKPOINT_TIMEOUT}" -c "max_wal_size=${PITR_RECOVERY_MAX_WAL_SIZE}"
+    fi
+    set -u -o pipefail
+  fi
+
   # --- Logs --------------------------------------------------------------------
   # Postgres writes every log level to stderr, and platforms such as Railway
   # read the stream as the severity, so routine lines (checkpoints, startup)
@@ -133,6 +182,23 @@ if [ "$is_server_cmd" = true ]; then
       exec 2>&1
       ;;
   esac
+
+  if [ "$pitr_active" = true ]; then
+    # The helpers above are this shell's children, so the server cannot be
+    # exec'd in our place: postgres would inherit them and PANIC on their
+    # SIGCHLD. Run it in the foreground instead. tini -g still delivers the
+    # stop signal to this process group (the helpers run under setsid or
+    # ignore it), and a clean exit nobody asked for exits nonzero so the
+    # restart policy brings the database back. Same shape as Railway's image.
+    STOP_REQUESTED=0
+    trap 'STOP_REQUESTED=1' TERM INT
+    ENTRYPOINT_EXIT=0
+    /usr/local/bin/docker-entrypoint.sh "$@" || ENTRYPOINT_EXIT=$?
+    [ "$ENTRYPOINT_EXIT" -ne 0 ] && exit "$ENTRYPOINT_EXIT"
+    [ "$STOP_REQUESTED" = 1 ] && exit 0
+    log "postgres exited cleanly but no stop was requested; exiting nonzero so the restart policy can recover the database"
+    exit 1
+  fi
 fi
 
 exec /usr/local/bin/docker-entrypoint.sh "$@"

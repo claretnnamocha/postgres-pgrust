@@ -55,6 +55,11 @@ jobs:
       - name: End-to-end test
         run: test/e2e.sh postgres-pgrust:test
 
+      - name: Point-in-time recovery test
+        run: |
+          docker build -t postgres-pgrust-s3:test test/s3
+          test/pitr.sh postgres-pgrust:test postgres-pgrust-s3:test
+
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
