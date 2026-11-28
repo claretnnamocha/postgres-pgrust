@@ -12,6 +12,7 @@ Legend: **Tested** = verified locally · **Fix** = needs a change in this image 
 |---|---|---|
 | Deployments, Variables, Metrics, Console, Settings | Any service | Engine-independent |
 | Backups | Volume snapshots | Engine-independent (volume level) |
+| Backups: point-in-time recovery | pgBackRest to a Railway Bucket via `WAL_ARCHIVE_*` / `WAL_RECOVER_FROM_*` / `POSTGRES_RECOVERY_TARGET_TIME` | **Tested live** with Railway's own scripts (MIT) and a real bucket: archive, watcher full backup, restore to a target time into a new service (exact rows, promoted on timeline 2, TLS, writes). The dashboard's Enable PITR button is **gated** to Railway-built images, so the variables are set by hand |
 | Database (Data, Stats, Config, Connect) | Railway detecting the service as Postgres | **On Railway**: detection is reported to be image-name based, so the image is named `postgres-pgrust` |
 
 ## Database > Data

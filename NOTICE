@@ -11,6 +11,15 @@ tools, licensed under the PostgreSQL License. Anyone distributing those images
 must comply with those licenses. Source for pgrust is available at the link
 above.
 
+The point-in-time recovery code in pitr/ (pitr.sh between its BEGIN/END
+markers, pgbackrest-archive-push-wrapper.sh, pgbackrest-backup-watcher.sh,
+pgbackrest-init.sh, and the first lines of pgbackrest-env-wrapper.sh) is
+copied from Railway's postgres-ssl image
+(https://github.com/railwayapp-templates/postgres-ssl), MIT License,
+Copyright (c) 2023 Railway. Its license is in pitr/LICENSE.railway and the
+upstream commit is recorded in pitr/UPSTREAM. The images also include
+pgBackRest, licensed under the MIT License.
+
 This is a community project. It is not affiliated with or endorsed by the
 pgrust authors, the PostgreSQL Global Development Group, or Railway.
 "PostgreSQL" and "Postgres" are trademarks of the PostgreSQL Community
