@@ -121,6 +121,18 @@ if [ "$is_server_cmd" = true ]; then
   fi
 
   log "starting pgrust with SSL enabled (PGDATA=$PGDATA, open-file limit ${nofile}, max_connections ${max_conn:-user-set})"
+
+  # --- Logs --------------------------------------------------------------------
+  # Postgres writes every log level to stderr, and platforms such as Railway
+  # read the stream as the severity, so routine lines (checkpoints, startup)
+  # show up as errors. LOG_TO_STDOUT=true sends the server log to stdout
+  # instead, matching Railway's own Postgres image. Unset keeps stderr.
+  case "${LOG_TO_STDOUT:-}" in
+    true|1)
+      log "LOG_TO_STDOUT=${LOG_TO_STDOUT}: sending the server log to stdout"
+      exec 2>&1
+      ;;
+  esac
 fi
 
 exec /usr/local/bin/docker-entrypoint.sh "$@"

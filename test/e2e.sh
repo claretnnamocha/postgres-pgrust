@@ -118,4 +118,12 @@ docker run --rm -e POSTGRES_PASSWORD=x -e RAILWAY_ENVIRONMENT=test -e RAILWAY_VO
 docker run --rm -e POSTGRES_PASSWORD=x -e PGDATA=/tmp/pg "$IMAGE" >/dev/null 2>&1 \
   && fail "booted with PGDATA off the volume" || pass "PGDATA outside the volume refused"
 
+echo "== logs"
+LID="$ID-logs"
+docker run -d --name "$LID" -e POSTGRES_PASSWORD=x -e LOG_TO_STDOUT=true "$IMAGE" >/dev/null
+for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$LID")" = healthy ] && break; sleep 1; done
+ERRS="$(docker logs "$LID" 2>&1 >/dev/null)"; OUTS="$(docker logs "$LID" 2>/dev/null)"
+docker rm -f "$LID" >/dev/null
+if grep -q 'LOG:' <<<"$ERRS" || ! grep -q 'ready to accept connections' <<<"$OUTS"; then fail "LOG_TO_STDOUT did not move the server log to stdout"; else pass "LOG_TO_STDOUT=true sends the server log to stdout"; fi
+
 echo "All tests passed."

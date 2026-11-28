@@ -66,20 +66,23 @@ Legend: **Tested** = verified locally · **Fix** = needs a change in this image 
 
 ## Canvas card and icon
 
-- Stock Postgres shows the elephant (`https://devicons.railway.app/postgres`).
-- pgrust's own icon: orange monospace **p** (`#e0794a`) on a dark rounded square (`#0e1117`), from `pgrust.com/favicon.svg`. Copies in `docs/assets/`.
-- Decision needed: elephant (identical to stock) or pgrust "p" (identifies the engine). The template's service icon is set when composing the template.
+- Decided: service name **pgrust** and pgrust's icon (orange monospace **p** on a dark rounded square, from `pgrust.com/favicon.svg`; copies in `docs/assets/`). Both are set in the Railway template, so every deploy gets them.
+- Verified live: renaming the service and changing its icon does not affect the Database tab. Detection follows the image.
 
-## Image fixes
+## Live Railway test (2026-11-28)
 
-1. **Done:** `pg_stat_statements` is preloaded on new and existing volumes; an `ALTER SYSTEM` choice is respected.
-2. **Done:** `max_connections` defaults to 500 and is capped to what the open-file limit fits (about 70 descriptors per session, because pgrust runs as one process). `PG_MAX_CONNECTIONS` overrides it, including a stored value too high to boot. **On Railway**: check the open-file limit there.
-3. **Done:** tags `18`, `18.6`, `18.6-pgrust0.3`, `pgrust-0.3`, `latest`, plus `pgrust-0.4-beta`. The Postgres version is read from the image.
-4. **Rule for HA later:** standbys must use the primary's `max_connections` (normal Postgres rule).
+Deployed `ghcr.io/claretnnamocha/postgres-pgrust:18` in a throwaway project with Railway's variables, a volume and a TCP proxy.
 
-## Open questions to settle on a live Railway deploy
-
-- Does the image name `postgres-pgrust` turn on the Database tab and elephant icon?
-- Container `nofile` limit on Railway.
-- Does "Add PgBouncer" attach to a non-official Postgres image?
-- Is "Convert to HA" offered, or do we need the HA companion template route?
+| Check | Result |
+|---|---|
+| Database tab (Data, Stats, Config, Connect) | Shown: Railway detects the image as Postgres |
+| Data: create table via SQL box, tables grid, row view | Works |
+| Stats: `1 / 500`, cache hit, sizes, per-table scans, vacuum health | Works |
+| Query Statistics "Enable" | Works ("pg_stat_statements extension installed successfully") |
+| Regenerate password | Works (needs the account's 2FA; service redeploys, Data tab reconnects) |
+| Extensions list, install, uninstall | Works (2 installed, 47 available) |
+| Open-file limit | 1,048,576, so `max_connections` = 500 |
+| Certificate SANs | localhost, private domain, TCP proxy domain |
+| High Availability, in-place major upgrades | Gated to Railway-built images; offers "Stage postgres-ssl:18" (an engine swap) |
+| Logs | Server log on stderr shows as errors; fixed with `LOG_TO_STDOUT=true` |
+| Add PgBouncer | Deferred: an add-on service, tested locally (SCRAM + TLS + transaction pooling); live check later |
