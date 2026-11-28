@@ -29,9 +29,9 @@ Legend: **Tested** = verified locally · **Fix** = needs a change in this image 
 
 | Panel element | Engine requirement | Status |
 |---|---|---|
-| Connections `x / 500`, Active, Idle, Idle in Txn | `pg_stat_activity.state`, `max_connections` | **Tested** (counts). **Fix**: 500 connections, see below |
+| Connections `x / 500`, Active, Idle, Idle in Txn | `pg_stat_activity.state`, `max_connections` | **Tested**. 500 when the open-file limit allows it, see below |
 | Cache Hit | `pg_stat_database.blks_hit / blks_read` | **Tested** (99.14%) |
-| Query Statistics: Enable, list, reset | `pg_stat_statements` preloaded + `CREATE EXTENSION` + `pg_stat_statements_reset()` | **Tested**. **Fix**: preload by default like Railway's image |
+| Query Statistics: Enable, list, reset | `pg_stat_statements` preloaded + `CREATE EXTENSION` + `pg_stat_statements_reset()` | **Tested**, preloaded by default |
 | Database / Tables / Indexes / System / Other | `pg_database_size`, `pg_table_size`, `pg_indexes_size`, `pg_total_relation_size` | **Tested** |
 | WAL | `pg_ls_waldir()` | **Tested** |
 | Per-table Rows, Data, Indexes, Seq Scans, Idx Scans | `pg_stat_user_tables` | **Tested** (counters move) |
@@ -46,7 +46,7 @@ Legend: **Tested** = verified locally · **Fix** = needs a change in this image 
 | Regenerate Password | `ALTER USER ... PASSWORD` + SCRAM | **Tested**: old password rejected, new accepted |
 | High Availability: Convert to HA | Patroni + etcd + HAProxy, streaming replication | **Gated**: reportedly only shown for Railway's official images. Railway lets templates declare an HA companion (`haTemplateCode`), which needs a second published template. Engine side **Tested**: `pg_basebackup`, streaming standby, read-only standby, `pg_promote()` all work |
 | Connection Pooling: Add PgBouncer | PgBouncer with SCRAM + TLS | **Tested** (PgBouncer 1.18, transaction pooling, `sslmode=require` to pgrust) |
-| Version: "PostgreSQL 18 is the newest supported major" | Major read from the image tag | **Fix**: tag scheme must lead with `18` |
+| Version: "PostgreSQL 18 is the newest supported major" | Major read from the image tag | Tags lead with `18` |
 | Extensions: list, versions, descriptions, Install, Uninstall | `pg_available_extensions`, `CREATE/DROP EXTENSION` | **Tested**: 49 available incl. `vector` 0.8.5, `hstore`, `citext`, `pg_trgm`, `uuid-ossp`, `pgcrypto` |
 
 ## Connect modal
@@ -62,7 +62,7 @@ Legend: **Tested** = verified locally · **Fix** = needs a change in this image 
 | Element | Status |
 |---|---|
 | "Auto updates enabled" | Works for any ghcr.io / Docker Hub image |
-| "Minor Update Available: Upgrade to 18.7" | Driven by semver tags in the registry. **Fix**: publish semver tags |
+| "Minor Update Available: Upgrade to 18.7" | Driven by semver tags in the registry | `18.x` tags published |
 
 ## Canvas card and icon
 
@@ -70,12 +70,12 @@ Legend: **Tested** = verified locally · **Fix** = needs a change in this image 
 - pgrust's own icon: orange monospace **p** (`#e0794a`) on a dark rounded square (`#0e1117`), from `pgrust.com/favicon.svg`. Copies in `docs/assets/`.
 - Decision needed: elephant (identical to stock) or pgrust "p" (identifies the engine). The template's service icon is set when composing the template.
 
-## Fixes to make in the image
+## Image fixes
 
-1. **Preload `pg_stat_statements`** (Railway's image does this so the Stats tab works).
-2. **`max_connections = 500`**, written to `postgresql.auto.conf` only if unset, like Railway's image. pgrust runs as one process and needs about 68 file descriptors per session, so 500 connections need about 37,500. At boot: raise the soft `nofile` limit to the hard limit, and if it is still too low, cap `max_connections` to what fits and log why. **On Railway**: check `ulimit -n` there.
-3. **Tag scheme** that Railway can parse: lead with the Postgres-compatible major (`:18`), keep semver tags for update banners, and record the pgrust version in labels or an extra tag.
-4. **Matching settings on replicas**: standbys must use the primary's `max_connections` (normal Postgres rule).
+1. **Done:** `pg_stat_statements` is preloaded on new and existing volumes; an `ALTER SYSTEM` choice is respected.
+2. **Done:** `max_connections` defaults to 500 and is capped to what the open-file limit fits (about 70 descriptors per session, because pgrust runs as one process). `PG_MAX_CONNECTIONS` overrides it, including a stored value too high to boot. **On Railway**: check the open-file limit there.
+3. **Done:** tags `18`, `18.6`, `18.6-pgrust0.3`, `pgrust-0.3`, `latest`, plus `pgrust-0.4-beta`. The Postgres version is read from the image.
+4. **Rule for HA later:** standbys must use the primary's `max_connections` (normal Postgres rule).
 
 ## Open questions to settle on a live Railway deploy
 

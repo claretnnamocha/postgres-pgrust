@@ -19,6 +19,7 @@ A community template, modeled on Railway's [postgres-ssl](https://github.com/rai
 - Automatic renewal: when the server certificate is within 30 days of expiry it is re-signed on the next boot. The root CA is kept, so clients that pinned `root.crt` keep working.
 - `sslmode=verify-full` support: the certificate covers `localhost`, `127.0.0.1`, `RAILWAY_PRIVATE_DOMAIN`, `RAILWAY_TCP_PROXY_DOMAIN` and anything in `SSL_EXTRA_SANS`.
 - Guard rails: refuses to boot if the Railway volume is mounted in the wrong place or `PGDATA` is not on the volume, and waits for an overlapping old container to release the volume during redeploys.
+- Railway's server defaults: `pg_stat_statements` preloaded (the Stats tab's Query Statistics needs it) and `max_connections` of 500 for PgBouncer, capped to what the container's open-file limit allows. Settings you change with `ALTER SYSTEM` always win.
 - `tini` as PID 1 for clean shutdowns, plus a Docker `HEALTHCHECK`.
 
 ## Quick start
@@ -51,20 +52,27 @@ psql "host=localhost user=postgres sslmode=verify-full sslrootcert=root.crt"
 | `PGDATA` | `/var/lib/postgresql/data/pgdata` | Must be a subdirectory of `/var/lib/postgresql/data`. |
 | `SSL_CERT_DAYS` | `820` | Server certificate lifetime in days. The root CA gets twice this. |
 | `SSL_EXTRA_SANS` | | Extra subjectAltNames, comma separated, e.g. `DNS:db.example.com,IP:10.0.0.5`. |
+| `PG_MAX_CONNECTIONS` | `500`, capped to what fits | Overrides `max_connections`, including a stored `ALTER SYSTEM` value. pgrust runs as one process and needs about 70 open files per connection, so the image raises the open-file limit and caps the default to what the container allows. |
 | `RUNTIME_LOCK_WAIT_SECONDS` | `300` | How long to wait for an overlapping container to release the volume. |
 
 Certificates are only generated when missing or invalid, so changing `SSL_EXTRA_SANS` on an existing volume needs a regeneration: delete `/var/lib/postgresql/data/certs/server.crt` and restart.
 
 ## Image tags
 
-Published to GHCR by `.github/workflows/publish.yml` (multi-arch, amd64 + arm64, rebuilt weekly):
+Published to `ghcr.io/claretnnamocha/postgres-pgrust` (multi-arch, amd64 + arm64, rebuilt weekly). Tags lead with the Postgres version pgrust is compatible with, which is what Railway's Version panel and update notices read.
 
-| Tag | pgrust base |
-|---|---|
-| `latest`, `v0.3` | `malisper/pgrust:v0.3` |
-| `v0.4-beta` | `malisper/pgrust:v0.4-beta` |
+| Tag | Moves? | Contents | Use |
+|---|---|---|---|
+| `18` | Yes | Newest stable pgrust for Postgres 18 | Recommended (the Railway template uses this) |
+| `18.6` | Yes | Newest stable pgrust compatible with Postgres 18.6 | Stay on one Postgres minor |
+| `18.6-pgrust0.3` | No | Exactly pgrust 0.3 | Pin an exact build |
+| `pgrust-0.3` | No | Same as above, named by pgrust version | Pin by pgrust version |
+| `latest` | Yes | Same as `18` | Convenience |
+| `pgrust-0.4-beta` | No | pgrust's beta channel | Try upcoming releases. Never offered as an update. |
 
-Add a row to the workflow matrix when pgrust ships a new release. To build against a specific version locally: `docker build --build-arg PGRUST_VERSION=v0.4-beta -t postgres-pgrust:v0.4-beta .`
+When pgrust ships a release, add it to the matrix in `.github/workflows/publish.yml`; the Postgres version in the tags is read from the image automatically. To build a specific pgrust version locally: `docker build --build-arg PGRUST_VERSION=v0.4-beta -t postgres-pgrust:beta .`
+
+Images published before this scheme (`v0.3`, `v0.4-beta`) stay available but are no longer updated.
 
 ## Deploying on Railway
 
@@ -73,7 +81,7 @@ The goal is the same experience as Railway's own Postgres: the elephant service 
 Railway turns on its database dashboard by detecting the service's source image, so the image name deliberately contains `postgres`.
 
 1. Push this repo to GitHub. The workflow publishes `ghcr.io/claretnnamocha/postgres-pgrust`. Make the package public so Railway can pull it.
-2. In Railway: **New > Docker Image** > `ghcr.io/claretnnamocha/postgres-pgrust:latest`.
+2. In Railway: **New > Docker Image** > `ghcr.io/claretnnamocha/postgres-pgrust:18`.
 3. Add a volume mounted at **`/var/lib/postgresql/data`**.
 4. Paste these into **Variables > Raw Editor**. They are the same 12 variables Railway's Postgres template sets:
 
