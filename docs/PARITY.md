@@ -86,3 +86,7 @@ Deployed `ghcr.io/claretnnamocha/postgres-pgrust:18` in a throwaway project with
 | High Availability, in-place major upgrades | Gated to Railway-built images; offers "Stage postgres-ssl:18" (an engine swap) |
 | Logs | Server log on stderr shows as errors; fixed with `LOG_TO_STDOUT=true` |
 | Add PgBouncer | Deferred: an add-on service, tested locally (SCRAM + TLS + transaction pooling); live check later |
+
+## Template
+
+Railway template [`y7OllX`](https://railway.com/deploy/y7OllX): one service named **pgrust** with pgrust's icon, image `ghcr.io/claretnnamocha/postgres-pgrust:18`, a volume at `/var/lib/postgresql/data`, 13 described variables (Railway's Postgres set plus `LOG_TO_STDOUT`), no public proxy. Verified by deploying it into a fresh project: name, icon, volume, private domain, Database tab, SSL, 500 connections and info-level logs all present with no manual steps.
