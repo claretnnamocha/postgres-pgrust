@@ -53,6 +53,7 @@ psql "host=localhost user=postgres sslmode=verify-full sslrootcert=root.crt"
 | `SSL_CERT_DAYS` | `820` | Server certificate lifetime in days. The root CA gets twice this. |
 | `SSL_EXTRA_SANS` | | Extra subjectAltNames, comma separated, e.g. `DNS:db.example.com,IP:10.0.0.5`. |
 | `PG_MAX_CONNECTIONS` | `500`, capped to what fits | Overrides `max_connections`, including a stored `ALTER SYSTEM` value. pgrust runs as one process and needs about 70 open files per connection, so the image raises the open-file limit and caps the default to what the container allows. |
+| `LOG_TO_STDOUT` | unset | `true` sends the server log to stdout, so platforms that read stderr as errors (Railway) show routine lines as info. |
 | `RUNTIME_LOCK_WAIT_SECONDS` | `300` | How long to wait for an overlapping container to release the volume. |
 
 Certificates are only generated when missing or invalid, so changing `SSL_EXTRA_SANS` on an existing volume needs a regeneration: delete `/var/lib/postgresql/data/certs/server.crt` and restart.
@@ -76,14 +77,28 @@ Images published before this scheme (`v0.3`, `v0.4-beta`) stay available but are
 
 ## Deploying on Railway
 
-The goal is the same experience as Railway's own Postgres: the elephant service card, the **Database** tab (Data, Stats, Config with password regeneration, Connect), Backups, Metrics and Console, with pgrust as the engine.
+**One click:** the "Deploy on Railway" button (coming with the published template) creates a service named **pgrust** with pgrust's icon, a volume, all variables and SSL, ready to use.
 
-Railway turns on its database dashboard by detecting the service's source image, so the image name deliberately contains `postgres`.
+Railway turns on its database dashboard by recognising the image (the image name contains `postgres`), so you get the same **Database** tab as Railway's own Postgres: Data, Stats, Config and Connect, plus Backups, Metrics and Console. Verified on a live Railway deploy:
 
-1. Push this repo to GitHub. The workflow publishes `ghcr.io/claretnnamocha/postgres-pgrust`. Make the package public so Railway can pull it.
-2. In Railway: **New > Docker Image** > `ghcr.io/claretnnamocha/postgres-pgrust:18`.
-3. Add a volume mounted at **`/var/lib/postgresql/data`**.
-4. Paste these into **Variables > Raw Editor**. They are the same 12 variables Railway's Postgres template sets:
+| Dashboard feature | Status on Railway |
+|---|---|
+| Data: tables, rows, SQL box, + New Table | Works |
+| Stats: connections (`x / 500`), cache hit, sizes, vacuum and index health | Works |
+| Stats: Query Statistics "Enable" | Works (`pg_stat_statements` is preloaded) |
+| Config: Regenerate password | Works (Railway redeploys, apps reconnect with the new password) |
+| Config: Extensions install / uninstall | Works, 49 bundled including `vector`, `pg_trgm`, `pgcrypto`, `uuid-ossp` |
+| Connect: private network, public network, `railway connect` | Works with `sslmode=require` and `verify-full` |
+| Backups, Metrics, Console | Works (volume and container level) |
+| Config: High Availability, in-place major upgrades | **Not available.** Railway only offers these on its own Postgres images |
+
+> **Do not click "Stage postgres-ssl:18"** in the Config tab unless you mean to leave pgrust. Railway offers it next to High Availability and Version; it swaps your service to Railway's stock Postgres image.
+
+### Manual setup
+
+1. In Railway: **New > Docker Image** > `ghcr.io/claretnnamocha/postgres-pgrust:18`, and name the service `pgrust`.
+2. Add a volume mounted at **`/var/lib/postgresql/data`** (the image refuses to boot otherwise).
+3. Paste these into **Variables > Raw Editor**. They are Railway's Postgres variables, plus `LOG_TO_STDOUT` so routine log lines are not shown as errors:
 
    ```
    DATABASE_URL="postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}"
@@ -98,30 +113,18 @@ Railway turns on its database dashboard by detecting the service's source image,
    POSTGRES_USER="postgres"
    RAILWAY_DEPLOYMENT_DRAINING_SECONDS="60"
    SSL_CERT_DAYS="820"
+   LOG_TO_STDOUT="true"
    ```
 
-   Enabling **Public Access** under Networking adds a TCP proxy and `DATABASE_PUBLIC_URL`, exactly like the stock template. The server certificate includes the proxy domain, so `sslmode=verify-full` works there too.
-5. Turn the project into a template (project settings > **Create Template**), then publish it from your workspace's Templates page.
-
-What the image does to support each dashboard feature, all covered by `test/e2e.sh`:
-
-| Dashboard feature | What it needs from the engine | Status |
-|---|---|---|
-| Data tab (tables, rows, SQL box, New Table) | `information_schema`, `pg_catalog`, DML/DDL | Works |
-| Stats | `pg_database_size`, `pg_stat_*` | Works |
-| Config > Regenerate password | `ALTER USER ... PASSWORD`, SCRAM auth | Works: old password rejected, new accepted |
-| Extensions | `pg_available_extensions`, `CREATE EXTENSION` | 49 bundled, including `vector`, `pg_trgm`, `pgcrypto`, `uuid-ossp` |
-| Connect (private, public, `railway connect`) | Postgres wire protocol + TLS | Works with `sslmode=require` and `verify-full` |
-| Backups, Metrics, Console | Volume and container level | Engine-independent |
-
-Not carried over: the "Minor Update Available / Upgrade to 18.x" banner is specific to Railway's own image, and pgBackRest point-in-time recovery is not included.
+4. Optional: right-click the service > **Config > Icon** and use `https://raw.githubusercontent.com/claretnnamocha/postgres-pgrust/main/docs/assets/pgrust-icon-512.png`.
+5. Other services connect with `${{pgrust.DATABASE_URL}}`. **Public Access** under Networking adds a TCP proxy and `DATABASE_PUBLIC_URL`; the server certificate covers that domain too.
 
 ## Known limitations (from pgrust upstream)
 
 - Not production ready, and on-disk formats may change between pgrust releases. Take `pg_dump` backups before upgrading the pgrust tag.
-- C extensions (pgvector, PostGIS, pgaudit, ...) do not work; there is no stable extension ABI. Bundled contrib modules such as `pgcrypto` and `pg_stat_statements` do.
+- Only the extensions bundled with pgrust are available (49, including `vector`, `pgcrypto`, `pg_trgm` and `pg_stat_statements`). Other C extensions such as PostGIS or pgaudit cannot be loaded; there is no stable extension ABI yet.
 - PL/Python, PL/Perl and PL/Tcl are not ported.
-- This template does not include Railway's pgBackRest WAL archiving, point-in-time recovery or major-version upgrade jobs.
+- This template does not include Railway's pgBackRest WAL archiving, point-in-time recovery, High Availability or major-version upgrade jobs.
 
 ## Testing
 
@@ -130,7 +133,7 @@ docker build -t postgres-pgrust:test .
 test/e2e.sh postgres-pgrust:test
 ```
 
-The test boots the image on a private network and checks TLS, `verify-full`, password auth, persistence across restarts, certificate renewal and the guard rails. CI runs it before every publish.
+The test boots the image on a private network and checks TLS, `verify-full`, password auth, the Railway dashboard operations, persistence across restarts, certificate renewal, the guard rails and log routing. CI runs it before every publish.
 
 ## License
 
