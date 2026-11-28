@@ -89,4 +89,4 @@ Deployed `ghcr.io/claretnnamocha/postgres-pgrust:18` in a throwaway project with
 
 ## Template
 
-Railway template [`y7OllX`](https://railway.com/deploy/y7OllX): one service named **pgrust** with pgrust's icon, image `ghcr.io/claretnnamocha/postgres-pgrust:18`, a volume at `/var/lib/postgresql/data`, 13 described variables (Railway's Postgres set plus `LOG_TO_STDOUT`), no public proxy. Verified by deploying it into a fresh project: name, icon, volume, private domain, Database tab, SSL, 500 connections and info-level logs all present with no manual steps.
+Railway template [`postgresql-pgrust`](https://railway.com/deploy/postgresql-pgrust) (published to the marketplace under Storage as "PostgreSQL pgrust"): one service named **pgrust** with pgrust's icon, image `ghcr.io/claretnnamocha/postgres-pgrust:18`, a volume at `/var/lib/postgresql/data`, 13 described variables (Railway's Postgres set plus `LOG_TO_STDOUT`), no public proxy. Verified by deploying it into a fresh project: name, icon, volume, private domain, Database tab, SSL, 500 connections and info-level logs all present with no manual steps.
